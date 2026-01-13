@@ -1,9 +1,11 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Swal from "sweetalert2";
 import { motion } from "framer-motion";
 import axios from "axios";
+import { useNavigate } from "react-router-dom";
 
 export default function NuevoProducto() {
+  const navigate = useNavigate();
   const [form, setForm] = useState({
     nombre: "",
     descripcion: "",
@@ -14,7 +16,39 @@ export default function NuevoProducto() {
   });
 
   const [errors, setErrors] = useState({}); // Errores por campo
+  const [categorias, setCategorias] = useState([]);
+  const [loadingCategorias, setLoadingCategorias] = useState(true);
+
   const prohibitedWords = ["malo", "prohibido", "negativo"];
+
+  const getAuthToken = () => {
+    const activeUser = sessionStorage.getItem("activeUser");
+    if (activeUser) {
+      const tokenKey = `token_${activeUser}`;
+      const token = sessionStorage.getItem(tokenKey);
+      if (token) return token;
+    }
+    return localStorage.getItem("token") || "";
+  };
+
+  useEffect(() => {
+    const cargarCategorias = async () => {
+      try {
+        setLoadingCategorias(true);
+        const token = getAuthToken();
+
+        const res = await axios.get("http://localhost:3005/api/categorias", {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
+        console.log("Categorías cargadas:", res.data.categorias);
+
+        setCategorias(res.data.categorias || []);
+      } catch (error) {
+        console.error("Error cargando categorías:", error);
+      }
+    };
+    cargarCategorias();
+  }, []);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -190,36 +224,41 @@ export default function NuevoProducto() {
       .map(([key]) => key);
 
     if (emptyFields.length > 0) {
-      return Swal.fire(
+      Swal.fire(
         "Error",
         `Completa todos los campos antes de guardar: ${emptyFields.join(", ")}`,
         "error"
-      ).then(() => false);
+      );
+      return false;
     }
 
     // Precio y stock
     if (Number(form.precio) <= 0) {
-      return Swal.fire("Error", "El precio debe ser mayor que 0", "error").then(
-        () => false
-      );
+      Swal.fire("Error", "El precio debe ser mayor que 0", "error");
+      return false;
     }
 
     if (Number(form.stock) < 0) {
-      return Swal.fire("Error", "El stock no puede ser negativo", "error").then(
-        () => false
-      );
+      Swal.fire("Error", "El stock no puede ser negativo", "error");
+      return false;
     }
 
     // Categoría
-    const allowedCategories = ["ropa", "calzado", "accesorios", "otros"];
-    if (!allowedCategories.includes(form.categoria)) {
-      return Swal.fire("Error", "Categoría inválida", "error").then(
-        () => false
-      );
+
+    if (!form.categoria) {
+      Swal.fire("Error", "Selecciona una categoría válida", "error");
+      return false;
     }
 
-    // Palabras prohibidas
+    const categoriaExiste = categorias.some(
+      (cat) => cat._id === form.categoria
+    );
+    if (!categoriaExiste) {
+      Swal.fire("Error", "La categoría seleccionada no es válida", "error");
+      return false;
+    }
     const prohibitedWords = ["malo", "prohibido", "negativo"];
+
     const hasProhibited = values
       .filter((v) => typeof v === "string")
       .some((text) =>
@@ -227,32 +266,25 @@ export default function NuevoProducto() {
       );
 
     if (hasProhibited) {
-      return Swal.fire(
-        "Error",
-        "El formulario contiene palabras prohibidas",
-        "error"
-      ).then(() => false);
+      Swal.fire("Error", "El formulario contiene palabras prohibidas", "error");
+      return false;
     }
 
     // Imagen
+
     if (!(form.imagen instanceof File)) {
-      return Swal.fire("Error", "Selecciona una imagen válida", "error").then(
-        () => false
-      );
+      Swal.fire("Error", "Selecciona una imagen válida", "error");
+      return false;
     }
 
     if (!form.imagen.type.startsWith("image/")) {
-      return Swal.fire("Error", "El archivo debe ser una imagen", "error").then(
-        () => false
-      );
+      Swal.fire("Error", "El archivo debe ser una imagen", "error");
+      return false;
     }
 
     if (form.imagen.size > 5 * 1024 * 1024) {
-      return Swal.fire(
-        "Error",
-        "La imagen es demasiado grande (máx 5MB)",
-        "error"
-      ).then(() => false);
+      Swal.fire("Error", "La imagen es demasiado grande (máx 5MB)", "error");
+      return false;
     }
 
     return true;
@@ -260,22 +292,35 @@ export default function NuevoProducto() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const valid = await validateForm();
+    const valid = validateForm();
     if (!valid) return;
 
     try {
+      const token = getAuthToken();
+
+      if (!token) {
+        Swal.fire("Error", "No estás autenticado. Inicia sesión.", "error");
+        navigate("/");
+        return;
+      }
+
       const formData = new FormData();
       formData.append("nombre", form.nombre);
       formData.append("descripcion", form.descripcion);
       formData.append("precio", form.precio);
       formData.append("stock", form.stock);
-      formData.append("categoria", form.categoria);
+      formData.append("categoria", form.categoria); // ← Enviamos el ID
       formData.append("imagen", form.imagen);
 
       const response = await axios.post(
         "http://localhost:3005/api/users/productos",
         formData,
-        { headers: { "Content-Type": "multipart/form-data" } }
+        {
+          headers: {
+            "Content-Type": "multipart/form-data",
+            Authorization: `Bearer ${token}`,
+          },
+        }
       );
       console.log(response);
 
@@ -288,6 +333,9 @@ export default function NuevoProducto() {
         categoria: "",
         imagen: null,
       });
+      setTimeout(() => {
+        navigate("/admin/productos");
+      }, 1500);
     } catch (error) {
       Swal.fire(
         "Error",
@@ -406,20 +454,23 @@ export default function NuevoProducto() {
           <label className="block text-sm font-medium text-gray-700 mb-1">
             Categoría
           </label>
-          <select
-            name="categoria"
-            value={form.categoria}
-            onChange={handleChange}
-            className={`w-full border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 ${
-              errors.categoria ? "border-red-500" : ""
-            }`}
-          >
-            <option value="">Selecciona una categoría</option>
-            <option value="ropa">Ropa</option>
-            <option value="calzado">Calzado</option>
-            <option value="accesorios">Accesorios</option>
-            <option value="otros">Otros</option>
-          </select>
+          <div>
+            <label>Categoría *</label>
+            <select
+              name="categoria"
+              value={form.categoria}
+              onChange={handleChange}
+              className="w-full border rounded-lg px-3 py-2"
+              required
+            >
+              <option value="">Selecciona una categoría</option>
+              {categorias.map((cat) => (
+                <option key={cat._id} value={cat._id}>
+                  {cat.icono} {cat.nombre}
+                </option>
+              ))}
+            </select>
+          </div>
           {errors.categoria && (
             <p className="text-red-500 text-sm mt-1">{errors.categoria}</p>
           )}

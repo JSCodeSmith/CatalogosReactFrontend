@@ -5,6 +5,7 @@ import { Toaster, toast } from "sonner";
 import Swal from "sweetalert2";
 import Particles from "react-tsparticles";
 import { loadSlim } from "tsparticles-slim"; // ⚡ más liviano y sin errores
+import { jwtDecode } from "jwt-decode";
 
 export default function Login() {
   const navigate = useNavigate();
@@ -35,55 +36,133 @@ export default function Login() {
     setTimeout(() => bubbles.remove(), 3000);
   };
 
+  //   if (payload.rol === "Administrador") {
+  //   window.location.href = "/admin/";
+  // } else {
+  //   window.location.href = "/usuariosList";
+  // }
+
   const consumirApi = async () => {
     try {
       setLoading(true);
+
+      console.log("📤 Enviando credenciales:", { email, password: "***" });
 
       const response = await axios.post(
         "http://localhost:3005/api/users/login",
         { email, password }
       );
 
-      console.log(response.data);
+      console.log("📥 Respuesta del servidor:", response.data);
 
-      if (response.data.token) {
-        localStorage.setItem("token", response.data.token);
-
-        // 🔔 Toast de bienvenida
-        toast.success("¡Inicio de sesión exitoso!", {
-          description: "Bienvenido de nuevo 💫",
-          duration: 2000,
-        });
-
-        // 🎉 SweetAlert elegante
-        await Swal.fire({
-          title: "✨ ¡Bienvenido!",
-          text: "Inicio de sesión exitoso.",
-          icon: "success",
-          showConfirmButton: false,
-          timer: 1500,
-          background: "#fdfcff",
-          color: "#333",
-          backdrop: `
-            rgba(0,0,0,0.4)
-            url("https://media.giphy.com/media/3oEjI6SIIHBdRxXI40/giphy.gif")
-            left top
-            no-repeat
-          `,
-        });
-
-        // 🌈 Burbujas flotantes
-
-        showCelebration();
-
-        // ⏩ Redirección
-        setTimeout(() => navigate("/catalogo"), 1500);
-
-        return true;
-      } else {
+      if (!response.data.token) {
         toast.error(response.data.msg || "Error desconocido");
         return false;
       }
+
+      const token = response.data.token;
+      const payload = jwtDecode(token);
+
+      // ====== SESSION POR PESTAÑA ======
+
+      sessionStorage.setItem("activeUser", email);
+      sessionStorage.setItem(`userId_${email}`, payload.id);
+      sessionStorage.setItem(`token_${email}`, token);
+      sessionStorage.setItem(`rol_${email}`, payload.rol);
+
+      localStorage.setItem(`token_${email}`, token);
+
+      // =================================
+      // localStorage
+      toast.success("¡Inicio de sesión exitoso!");
+      showCelebration();
+
+      Swal.fire({
+        title: "✨ ¡Bienvenido!",
+        text: "Inicio de sesión exitoso.",
+        icon: "success",
+        showConfirmButton: false,
+        timer: 1200,
+      }).then(() => {
+        navigate(payload.rol === "Administrador" ? "/admin" : "/usuariosList");
+      });
+      //   if (response.data.token) {
+      //     const token = response.data.token;
+      //     const payload = jwtDecode(token);
+      // setTimeout
+
+      //     // 🔔 Toast de bienvenida
+      //     toast.success("¡Inicio de sesión exitoso!", {
+      //       description: "Bienvenido de nuevo 💫",
+      //       duration: 2000,
+      //     });
+
+      //     // 🎉 SweetAlert elegante
+      //     await Swal.fire({
+      //       title: "✨ ¡Bienvenido!",
+      //       text: "Inicio de sesión exitoso.",
+      //       icon: "success",
+      //       showConfirmButton: false,
+      //       timer: 1500,
+      //       background: "#fdfcff",
+      //       color: "#333",
+      //       backdrop: `
+      //   rgba(0,0,0,0.4)
+      //   url("https://media.giphy.com/media/3oEjI6SIIHBdRxXI40/giphy.gif")
+      //   left top
+      //   no-repeat
+      // `,
+      //     });
+
+      //     // 🌈 Burbujas flotantes
+      //     showCelebration();
+
+      //     // ✅ Redirección final
+      //     setTimeout(() => {
+      //       if (payload.rol === "Administrador") {
+      //         navigate("/admin/");
+      //       } else {
+      //         navigate("/usuariosList");
+      //       }
+      //     }, 1500);
+      // if (response.data.token) {
+      //   const token = response.data.token;
+      //   const payload = jwtDecode(token);
+
+      //   // 🧠 Guarda token e info según el correo (multiusuario)
+      //
+      //   // 🔔 Notificación de éxito
+      //   toast.success("¡Inicio de sesión exitoso!", {
+      //     description: "Bienvenido de nuevo 💫",
+      //     duration: 2000,
+      //   });
+
+      //   // 🎉 Animación bonita
+      //   showCelebration();
+
+      //   // ⚡ Mostrar SweetAlert y luego redirigir
+      //   Swal.fire({
+      //     title: "✨ ¡Bienvenido!",
+      //     text: "Inicio de sesión exitoso.",
+      //     icon: "success",
+      //     showConfirmButton: false,
+      //     timer: 1200,
+      //     background: "#fdfcff",
+      //     color: "#333",
+      //   });
+
+      //   // Redirigir después de 1200ms (mismo tiempo que el timer)
+      //   setTimeout(() => {
+      //     if (payload.rol === "Administrador") {
+      //       navigate("/admin/");
+      //     } else {
+      //       navigate("/usuariosList");
+      //     }
+      //   }, 1200);
+      // } else {
+      //   toast.error(response.data.msg || "Error desconocido");
+      //   return false;
+      // }
     } catch (err) {
       const mensaje = err.response?.data?.msg || "Error en la autenticación";
       toast.error(mensaje);

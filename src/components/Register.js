@@ -25,9 +25,9 @@ export default function Registrate() {
       const response = await axios.post(
         "http://localhost:3005/api/users/register",
         {
+          username,
           email,
           password,
-          name: username,
         }
       );
       console.log(response);

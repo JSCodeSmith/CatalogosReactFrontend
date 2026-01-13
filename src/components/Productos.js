@@ -5,23 +5,84 @@ import Swal from "sweetalert2";
 
 export default function Productos() {
   const [productos, setProductos] = useState([]);
+  const [categorias, setCategorias] = useState({}); // Para guardar nombres de categorías
+  const [loading, setLoading] = useState(true);
+
+  const getAuthToken = () => {
+    const activeUser = sessionStorage.getItem("activeUser");
+    if (activeUser) {
+      const tokenKey = `token_${activeUser}`;
+      const token = sessionStorage.getItem(tokenKey);
+      if (token) return token;
+    }
+    return localStorage.getItem("token") || "";
+  };
 
   // 🔹 Cargar productos desde el backend al montar el componente
   useEffect(() => {
-    const fetchProductos = async () => {
+    const fetchData = async () => {
       try {
-        const res = await axios.get(
-          "http://localhost:3005/api/users/productos"
+        setLoading(true);
+        const token = getAuthToken();
+
+        // Cargar productos
+        console.log("📦 Cargando productos...");
+        const productosRes = await axios.get(
+          "http://localhost:3005/api/users/productos",
+          {
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+          }
         );
-        setProductos(res.data); // Asegúrate de que tu backend devuelve un array
+
+        // Cargar categorías para mapear IDs a nombres
+
+        console.log("📦 Cargando categorías...");
+        const categoriasRes = await axios.get(
+          "http://localhost:3005/api/categorias",
+          {
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+          }
+        );
+        const categoriasMap = {};
+        categoriasRes.data.categorias.forEach((cat) => {
+          categoriasMap[cat._id] = {
+            nombre: cat.nombre,
+            icono: cat.icono || "📦",
+            color: cat.color,
+          };
+        });
+
+        // Agregar nombre de categoría a cada producto
+        const productosConCategoria = productosRes.data.map((producto) => ({
+          ...producto,
+          nombreCategoria: categoriasMap[producto.categoria] || "Sin categoría",
+        }));
+
+        setProductos(productosConCategoria || []);
       } catch (error) {
-        console.error("Error al obtener productos:", error);
+        console.error("Error al obtener datos:", error);
         Swal.fire("Error", "No se pudieron cargar los productos", "error");
       }
     };
 
-    fetchProductos();
+    fetchData();
   }, []);
+
+  const getNombreCategoria = (categoriaId) => {
+    if (!categoriaId) return "Sin categoría";
+
+    // Si el ID existe en nuestro mapa
+    if (categorias[categoriaId]) {
+      return categorias[categoriaId];
+    }
+
+    // Si no, devolver el ID cortado
+    return {
+      nombre: categoriaId.substring(0, 8) + "...",
+      icono: "❓",
+      color: "#6B7280",
+    };
+  };
 
   // 🔹 Eliminar producto
   const eliminarProducto = async (id) => {
@@ -38,7 +99,11 @@ export default function Productos() {
 
     if (confirm.isConfirmed) {
       try {
-        await axios.delete(`http://localhost:3005/api/users/productos/${id}`);
+        const token = getAuthToken();
+
+        await axios.delete(`http://localhost:3005/api/users/productos/${id}`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
 
         // ✅ Filtrar por _id, no por id
         setProductos((prev) => prev.filter((p) => p._id !== id));
@@ -110,16 +175,23 @@ export default function Productos() {
                 <td>{producto.categoria}</td>
                 <td>S/ {producto.precio.toFixed(2)}</td>
                 <td>{producto.stock}</td>
-                <Link
-                  to={`editar/${producto._id}`}
-                  className="px-3 py-1 bg-yellow-400 hover:bg-yellow-500 text-white rounded-lg text-sm font-medium"
-                >
-                  Editar
-                </Link>
                 <td>
-                  <button onClick={() => eliminarProducto(producto._id)}>
-                    Eliminar
-                  </button>
+                  <div className="flex gap-2 justify-center">
+                    {" "}
+                    {/* Contenedor para los botones */}
+                    <Link
+                      to={`editar/${producto._id}`}
+                      className="px-3 py-1 bg-yellow-400 hover:bg-yellow-500 text-white rounded-lg text-sm font-medium inline-block"
+                    >
+                      Editar
+                    </Link>
+                    <button
+                      onClick={() => eliminarProducto(producto._id)}
+                      className="px-3 py-1 bg-red-500 hover:bg-red-600 text-white rounded-lg text-sm font-medium"
+                    >
+                      Eliminar
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}

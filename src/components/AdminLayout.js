@@ -63,6 +63,16 @@ export default function AdminLayout() {
           >
             💸 Promociones
           </NavLink>
+          <NavLink
+            to="/admin/categorias"
+            className={({ isActive }) =>
+              `flex items-center gap-3 p-3 rounded hover:bg-gray-100 ${
+                isActive ? "bg-gray-100 font-semibold" : ""
+              }`
+            }
+          >
+            📁 Categorías
+          </NavLink>
 
           <NavLink
             to="ChatAdmin"
@@ -72,7 +82,7 @@ export default function AdminLayout() {
               }`
             }
           >
-            Chat
+            💬 Chat
           </NavLink>
         </nav>
       </aside>

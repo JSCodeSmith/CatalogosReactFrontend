@@ -1,218 +1,197 @@
-import { useEffect, useState, useRef } from "react";
-import { socket } from "./socket.js";
-import { jwtDecode } from "jwt-decode";
+// ChatUsuario.jsx
+import React, { useEffect, useRef, useState } from "react";
+import { connectSocket, getSocket } from "./socket";
+import "../styles/chat.css";
+import { mostrarNotificacionAvanzada } from "./notifications";
 
-import axios from "axios";
+function solicitarPermisoNotificaciones() {
+  if (!("Notification" in window)) return;
+  Notification.requestPermission();
+}
+
+// --- MOSTRAR NOTIFICACIÓN ---
 
 export default function ChatUsuario() {
-  const [usuario, setUsuario] = useState(null); // usuario real
-  const [admin, setAdmin] = useState(null);
+  const [mensaje, setMensaje] = useState("");
   const [mensajes, setMensajes] = useState([]);
-  const [texto, setTexto] = useState("");
-  const [chatVisible, setChatVisible] = useState(false);
-  const scrollRef = useRef(null);
+  const [open, setOpen] = useState(false); // <-- AQUI SE CONTROLA EL CHAT
+  const bottomRef = useRef(null);
 
-  // Cargar usuario y admin
-  useEffect(() => {
-    axios.get("http://localhost:3005/api/users/todos").then((res) => {
-      const u = res.data.usuarios.find((x) => x.correo === "Hola@gmail.com");
-      const a = res.data.usuarios.find((x) => x.rol === "Administrador");
-      setUsuario(u);
-      setAdmin(a);
-
-      if (u && a) {
-        socket.auth = { userId: u._id };
-        if (!socket.connected) socket.connect();
-        socket.emit("registrarUsuario", { userId: u._id });
-
-        // Cargar historial
-        const chatId = [u._id, a._id].sort().join("_");
-        axios
-          .get(`http://localhost:3005/api/users/mensajes/${chatId}`)
-          .then((res) => setMensajes(Array.isArray(res.data) ? res.data : []))
-          .catch(console.error);
-      }
-    });
-  }, []);
-
-  // Escuchar mensajes en tiempo real
-  useEffect(() => {
-    const handler = (m) => {
-      if (!usuario || !admin) return;
-      const chatId = [usuario._id, admin._id].sort().join("_");
-      if (m.chatId === chatId) setMensajes((prev) => [...prev, m]);
-    };
-    socket.on("nuevoMensaje", handler);
-    return () => socket.off("nuevoMensaje", handler);
-  }, [usuario, admin]);
-
-  // Scroll automático
-  useEffect(() => {
-    scrollRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [mensajes]);
-
-  const enviar = (e) => {
-    e.preventDefault();
-    if (!texto.trim() || !usuario || !admin) return;
-
-    const payload = {
-      usuario: usuario._id,
-      remitenteId: usuario._id,
-      texto,
-      timestamp: new Date(),
-      chatId: [usuario._id, admin._id].sort().join("_"),
-    };
-
-    socket.emit("mensajeUsuario", { paraId: admin._id, mensaje: payload });
-    setMensajes((prev) => [...prev, payload]);
-    setTexto("");
+  const localUserId = () => {
+    const active = sessionStorage.getItem("activeUser");
+    return sessionStorage.getItem(`userId_${active}`);
   };
 
-  const formatHora = (fecha) =>
-    new Date(fecha).toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
+  const normalizeMsg = (raw) => ({
+    _id: raw._id || `${Date.now()}_${Math.random()}`,
+    texto: raw.texto || "",
+    remitente: raw.remitente,
+    destinatario: raw.destinatario,
+    createdAt: raw.createdAt || new Date().toISOString(),
+    estado: raw.estado || "pendiente",
+  });
+
+  useEffect(() => {
+    solicitarPermisoNotificaciones();
+
+    const socket = connectSocket();
+    if (!socket) {
+      console.error("Usuario NO pudo conectar socket");
+      return;
+    }
+
+    console.log("🟢 Usuario socket conectado, ID:", socket.id);
+
+    socket.on("connected", (data) => {
+      console.log("✅ Usuario registrado en backend:", data);
     });
 
+    const onReceive = (msg) => {
+      const m = normalizeMsg(msg);
+
+      setMensajes((prev) => {
+        // Si ya existe mensaje con _id real, reemplazar temporal
+        const tempIndex = prev.findIndex(
+          (x) =>
+            x._id.startsWith("tmp-") &&
+            x.texto === m.texto &&
+            x.remitente === m.remitente
+        );
+
+        if (tempIndex !== -1) {
+          const updated = [...prev];
+          updated[tempIndex] = m;
+          return updated;
+        }
+
+        // Si ya existe mensaje con _id real, no agregar
+        if (prev.some((x) => x._id === m._id)) return prev;
+
+        return [...prev, m];
+      });
+    };
+
+    const onDelivered = ({ id }) => {
+      setMensajes((prev) =>
+        prev.map((m) => (m._id === id ? { ...m, estado: "entregado" } : m))
+      );
+    };
+
+    const onChatActualizado = (chat) => {
+      if (!chat?.ultimoMensaje) return;
+      const m = normalizeMsg(chat.ultimoMensaje);
+
+      setMensajes((prev) => {
+        const tempIndex = prev.findIndex(
+          (x) =>
+            x._id.startsWith("tmp-") &&
+            x.texto === m.texto &&
+            x.remitente === m.remitente
+        );
+
+        if (tempIndex !== -1) {
+          const updated = [...prev];
+          updated[tempIndex] = m;
+          return updated;
+        }
+
+        if (prev.some((x) => x._id === m._id)) return prev;
+
+        return [...prev, m];
+      });
+    };
+
+    socket.on("msg-receive", onReceive);
+    socket.on("msg-delivered", onDelivered);
+    socket.on("chat-actualizado", onChatActualizado);
+
+    return () => {
+      socket.off("msg-receive", onReceive);
+      socket.off("msg-delivered", onDelivered);
+      socket.off("chat-actualizado", onChatActualizado);
+      socket.off("connected");
+    };
+  }, []);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [mensajes]);
+
+  const enviarMensaje = () => {
+    const socket = getSocket();
+    if (!socket || !mensaje.trim()) return;
+
+    const from = localUserId();
+
+    const payload = {
+      from,
+      texto: mensaje.trim(),
+    };
+
+    const tempMsg = {
+      _id: `tmp-${Date.now()}`,
+      texto: mensaje.trim(),
+      remitente: from,
+      destinatario: "admin",
+      createdAt: new Date().toISOString(),
+      estado: "pendiente",
+    };
+
+    setMensajes((prev) => [...prev, tempMsg]);
+
+    mostrarNotificacionAvanzada("Nuevo mensaje", tempMsg.texto);
+
+    setMensaje("");
+
+    socket.emit("usuario-msg", payload);
+  };
+
   return (
-    <div>
-      {/* Botón flotante */}
-      <button
-        onClick={() => setChatVisible(!chatVisible)}
-        style={{
-          position: "fixed",
-          bottom: 30,
-          right: 30,
-          width: 60,
-          height: 60,
-          borderRadius: "50%",
-          border: "none",
-          backgroundColor: "#4CAF50",
-          color: "white",
-          fontSize: 30,
-          cursor: "pointer",
-          boxShadow: "0 4px 8px rgba(0,0,0,0.3)",
-          display: "flex",
-          justifyContent: "center",
-          alignItems: "center",
-          zIndex: 1000,
-        }}
-      >
-        {chatVisible ? "×" : "+"}
+    <>
+      {/* ------------------- BOTÓN FLOTANTE --------------------- */}
+      <button className="chat-floating-btn" onClick={() => setOpen(!open)}>
+        💬
       </button>
 
-      {/* Chat flotante */}
-      <div
-        style={{
-          position: "fixed",
-          bottom: chatVisible ? 100 : -600,
-          right: 30,
-          width: 350,
-          maxHeight: 500,
-          background: "#fff",
-          borderRadius: 10,
-          boxShadow: "0 4px 12px rgba(0,0,0,0.3)",
-          display: "flex",
-          flexDirection: "column",
-          overflow: "hidden",
-          zIndex: 999,
-          transition: "bottom 0.4s ease, opacity 0.4s ease",
-          opacity: chatVisible ? 1 : 0,
-        }}
-      >
-        <div
-          style={{
-            padding: 10,
-            background: "#4CAF50",
-            color: "white",
-            fontWeight: "bold",
-          }}
-        >
-          Chat Usuario
-        </div>
+      {/* ---------------------- VENTANA DEL CHAT ----------------------- */}
+      {open && (
+        <div className="chat-floating-window">
+          <div className="chat-window">
+            <div className="chat-header">Soporte</div>
 
-        <div
-          style={{
-            flex: 1,
-            overflowY: "auto",
-            padding: 10,
-            background: "#fafafa",
-          }}
-        >
-          {mensajes.map((m, idx) => {
-            const esUsuario = m.remitenteId === usuario?._id;
-            return (
-              <div
-                key={m._id || idx}
-                style={{
-                  display: "flex",
-                  justifyContent: esUsuario ? "flex-end" : "flex-start",
-                  marginBottom: 10,
-                }}
-              >
-                <div
-                  style={{
-                    maxWidth: "70%",
-                    padding: "10px 15px",
-                    borderRadius: 20,
-                    background: esUsuario ? "#4CAF50" : "#E0E0E0",
-                    color: esUsuario ? "white" : "black",
-                    boxShadow: "0 2px 5px rgba(0,0,0,0.1)",
-                  }}
-                >
-                  <div>{m.texto}</div>
-                  {m.timestamp && (
-                    <div
-                      style={{
-                        fontSize: 10,
-                        textAlign: "right",
-                        marginTop: 5,
-                        opacity: 0.7,
-                      }}
-                    >
-                      {formatHora(m.timestamp)}
+            <div className="chat-messages">
+              {mensajes.map((msg) => {
+                const mine = msg.remitente === localUserId();
+                return (
+                  <div
+                    key={msg._id}
+                    className={`chat-bubble ${mine ? "mine" : "other"}`}
+                  >
+                    <div className="chat-text">{msg.texto}</div>
+                    <div className="chat-meta">
+                      <span className="time">
+                        {new Date(msg.createdAt).toLocaleTimeString()}
+                      </span>
+                      <span className="status">{msg.estado}</span>
                     </div>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-          <div ref={scrollRef}></div>
-        </div>
+                  </div>
+                );
+              })}
+              <div ref={bottomRef} />
+            </div>
 
-        <form
-          onSubmit={enviar}
-          style={{ display: "flex", padding: "10px", background: "#fff" }}
-        >
-          <input
-            value={texto}
-            onChange={(e) => setTexto(e.target.value)}
-            placeholder="Escribe un mensaje..."
-            style={{
-              flex: 1,
-              padding: 10,
-              borderRadius: 20,
-              border: "1px solid #ccc",
-              outline: "none",
-            }}
-          />
-          <button
-            type="submit"
-            style={{
-              marginLeft: 10,
-              padding: "10px 20px",
-              borderRadius: 20,
-              border: "none",
-              background: "#4CAF50",
-              color: "white",
-              cursor: "pointer",
-              fontWeight: "bold",
-            }}
-          >
-            Enviar
-          </button>
-        </form>
-      </div>
-    </div>
+            <div className="chat-input-area">
+              <input
+                value={mensaje}
+                onChange={(e) => setMensaje(e.target.value)}
+                placeholder="Escribe tu mensaje al soporte..."
+                onKeyDown={(e) => e.key === "Enter" && enviarMensaje()}
+              />
+              <button onClick={enviarMensaje}>Enviar</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }

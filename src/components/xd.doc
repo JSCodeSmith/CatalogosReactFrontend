@@ -1,0 +1,154 @@
+socket.on("new-review", (data) => {
+      console.log("📡 Nueva reseña recibida:", data);
+      const { productId, review } = data;
+
+      if (selectedProduct && selectedProduct._id === productId) {
+        setProductReviews((prev) => ({
+          ...prev,
+          [productId]: [review, ...(prev[productId] || [])],
+        }));
+      }
+    });
+
+    socket.on("new-comment", (data) => {
+      console.log("📡 Nuevo comentario recibido:", data);
+      const { productId, comment } = data;
+
+      if (selectedProduct && selectedProduct._id === productId) {
+        setProductComments((prev) => ({
+          ...prev,
+          [productId]: [comment, ...(prev[productId] || [])],
+        }));
+      }
+    });
+    // Escuchar likes
+
+    socket.on("review-liked", ({ productId, reviewId, likes, likedBy }) => {
+      console.log("📡 Like en reseña:", { productId, reviewId });
+      if (selectedProduct && selectedProduct._id === productId) {
+        setProductReviews((prev) => ({
+          ...prev,
+          [productId]: prev[productId]?.map((review) =>
+            review._id === reviewId || review.id === reviewId
+              ? { ...review, likes, likedBy }
+              : review
+          ),
+        }));
+      }
+    });
+
+    socket.on("comment-added", ({ productId, comment }) => {
+      console.log("📡 Socket: Comentario añadido (evento del cliente)", {
+        productId,
+        commentId: comment.id,
+        fromClient: true,
+      });
+
+      // Usar la misma función de deduplicación
+      if (selectedProduct && selectedProduct._id === productId) {
+        handleNewCommentWithDeduplication(productId, comment);
+      }
+    });
+
+    // Escuchar actualización de reseña
+
+    socket.on("review-updated", ({ productId, reviewId, text }) => {
+      console.log("✏️ Reseña actualizada:", { productId, reviewId });
+      if (selectedProduct && selectedProduct._id === productId) {
+        setProductReviews((prev) => ({
+          ...prev,
+          [productId]: prev[productId]?.map((review) =>
+            review._id === reviewId || review.id === reviewId
+              ? { ...review, text }
+              : review
+          ),
+        }));
+      }
+    });
+
+    // Escuchar eliminación de reseña
+
+    socket.on("review-deleted", ({ productId, reviewId }) => {
+      console.log("📡 Reseña eliminada:", { productId, reviewId });
+      if (selectedProduct && selectedProduct._id === productId) {
+        setProductReviews((prev) => ({
+          ...prev,
+          [productId]: prev[productId]?.filter(
+            (review) => review._id !== reviewId && review.id !== reviewId
+          ),
+        }));
+      }
+    });
+    // Escuchar nueva respuesta a comentario
+    socket.on("comment-reply-added", ({ productId, commentId, reply }) => {
+      console.log("💬 Respuesta a comentario recibida:", {
+        productId,
+        commentId,
+        reply,
+      });
+
+      if (
+        selectedProduct &&
+        (selectedProduct._id === productId ||
+          `static_${selectedProduct.id}` === productId)
+      ) {
+        setProductComments((prev) => ({
+          ...prev,
+          [productId]: prev[productId]?.map((comment) => {
+            if (comment.id === commentId) {
+              // Verificar si ya existe esta respuesta
+              const replyExists = comment.replies?.some(
+                (r) => r.id === reply.id
+              );
+              if (!replyExists) {
+                return {
+                  ...comment,
+                  replies: [...(comment.replies || []), reply],
+                };
+              }
+            }
+            return comment;
+          }),
+        }));
+
+        // Mostrar notificación solo si no es nuestra propia respuesta
+        if (reply.userId !== userId) {
+          toast.info("💬 Nueva respuesta a comentario", {
+            position: "top-right",
+            autoClose: 2000,
+          });
+        }
+      }
+    });
+    socket.on("comment-updated", ({ productId, commentId, text }) => {
+      if (selectedProduct && selectedProduct._id === productId) {
+        setProductComments((prev) => ({
+          ...prev,
+          [productId]: prev[productId]?.map((comment) =>
+            comment.id === commentId ? { ...comment, text } : comment
+          ),
+        }));
+      }
+    });
+
+    socket.on("comment-deleted", ({ productId, commentId }) => {
+      if (selectedProduct && selectedProduct._id === productId) {
+        setProductComments((prev) => ({
+          ...prev,
+          [productId]: prev[productId]?.filter(
+            (comment) => comment.id !== commentId
+          ),
+        }));
+      }
+    });
+
+    socket.on("comment-liked", ({ productId, commentId, likes, likedBy }) => {
+      if (selectedProduct && selectedProduct._id === productId) {
+        setProductComments((prev) => ({
+          ...prev,
+          [productId]: prev[productId]?.map((comment) =>
+            comment.id === commentId ? { ...comment, likes, likedBy } : comment
+          ),
+        }));
+      }
+    });

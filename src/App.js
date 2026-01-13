@@ -31,28 +31,57 @@ import SuccessPage from "./components/SuccessPage.js";
 
 import ChatUsuario from "./components/ChatUsuario.js";
 import ChatAdmin from "./components/ChatAdmin.js";
+import Chat from "./components/Chat.js";
+import UsuarioList from "./components/UsuarioList.js";
+import ChatWrapper from "./components/ChatWrapper.js";
+import ChatAI from "./components/ChatAI.js";
+import Categorias from "./components/Categorias.js";
+import NuevaCategoria from "./components/NuevaCategoria.js";
+import EditarCategoria from "./components/EditarCategoria.js";
 
-// 🔑 Aquí definimos si el usuario está autenticado
-const isAuthenticated = !!localStorage.getItem("token");
+// 🔑 Verifica si el usuario está autenticado
+// const isAuthenticated = !!localStorage.getItem("token");
 
 const router = createBrowserRouter([
   // Rutas públicas
   { index: true, element: <Login /> },
   { path: "/register", element: <Register /> },
 
+  // Rutas protegidas para cualquier usuario logueado
   {
     path: "/catalogo",
     element: (
-      <ProtectedRoute isAuthenticated={isAuthenticated}>
-        {" "}
-        <Catalogo />{" "}
+      <ProtectedRoute>
+        <Catalogo />
       </ProtectedRoute>
     ),
   },
+
+  // Rutas de pagos
+
+  {
+    path: "/Chat/:destinatarioId",
+    element: (
+      <ProtectedRoute>
+        <Chat />
+      </ProtectedRoute>
+    ),
+  },
+
+  {
+    path: "/usuariosList",
+    element: (
+      <ProtectedRoute>
+        <UsuarioList />
+      </ProtectedRoute>
+    ),
+  },
+
+  // Rutas de pagos
   {
     path: "/CancelPage",
     element: (
-      <ProtectedRoute isAuthenticated={isAuthenticated}>
+      <ProtectedRoute>
         <CancelPage />
       </ProtectedRoute>
     ),
@@ -60,9 +89,17 @@ const router = createBrowserRouter([
   {
     path: "/SuccessPage",
     element: (
-      <ProtectedRoute isAuthenticated={isAuthenticated}>
-        {" "}
-        <SuccessPage />{" "}
+      <ProtectedRoute>
+        <SuccessPage />
+      </ProtectedRoute>
+    ),
+  },
+
+  {
+    path: "/ai-chat",
+    element: (
+      <ProtectedRoute>
+        <ChatAI />
       </ProtectedRoute>
     ),
   },
@@ -71,7 +108,7 @@ const router = createBrowserRouter([
   {
     path: "/admin",
     element: (
-      <ProtectedRoute isAuthenticated={isAuthenticated}>
+      <ProtectedRoute>
         <AdminLayout />
       </ProtectedRoute>
     ),
@@ -90,15 +127,15 @@ const router = createBrowserRouter([
       { path: "promociones", element: <Promotions /> },
       { path: "promociones/nueva", element: <NuevaPromocion /> },
       { path: "promociones/editar/:id", element: <EditarPromocion /> },
-      { path: "ChatUsuario", element: <ChatUsuario /> },
-      {
-        path: "ChatAdmin",
-        element: <ChatAdmin />,
-      },
+      // { path: "ChatUsuario", element: <ChatUsuario /> },
+      { path: "ChatAdmin", element: <ChatAdmin /> },
+      { path: "categorias", element: <Categorias /> },
+      { path: "categorias/nueva", element: <NuevaCategoria /> },
+      { path: "categorias/editar/:id", element: <EditarCategoria /> },
     ],
   },
 
-  // Rutas no encontradas
+  // Ruta catch-all
   { path: "*", element: <NotFoundPage /> },
 ]);
 
